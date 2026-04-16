@@ -47,6 +47,98 @@ This is an original, beginner-level system built from scratch using real-world l
 
 ---
 
+## MCAS Activation Logic
+
+The core decision function `shouldMCASActivate` requires **all four** of the following conditions to be true simultaneously for MCAS to engage:
+
+1. **Flaps are up** (clean wing configuration)
+2. **Manual flight** (autopilot is disengaged)
+3. **AoA exceeds the threshold** (strictly greater than, not equal to)
+4. **No pilot input detected** (pilot is not actively commanding the aircraft)
+
+If any one of these conditions is not met, MCAS will **not** activate. The program also performs input validation, rejecting AoA and threshold values outside the 0-90 degree range.
+
+### Decision Flow
+
+```
+Flaps down?            --> MCAS not activated (early exit)
+Autopilot engaged?     --> MCAS not activated (early exit)
+AoA out of range?      --> Invalid input (early exit)
+Threshold out of range? --> Invalid input (early exit)
+AoA > Threshold
+  AND no pilot input?  --> MCAS ACTIVATED
+Otherwise              --> MCAS not activated
+```
+
+---
+
+## Test Results
+
+The program was compiled and run with 16 different input combinations to exercise every code path. Below is a summary of the findings.
+
+### Early Exit Conditions
+
+| # | Flaps Up | Manual Flight | AoA | Threshold | Pilot Input | Result |
+|---|----------|---------------|-----|-----------|-------------|--------|
+| 1 | false | — | — | — | — | Not activated (flaps down) |
+| 2 | true | false | — | — | — | Not activated (autopilot engaged) |
+
+**Finding:** The program short-circuits evaluation. If flaps are down, no further questions are asked. If autopilot is engaged, AoA and pilot input are never requested.
+
+### Input Validation
+
+| # | Flaps Up | Manual Flight | AoA | Threshold | Pilot Input | Result |
+|---|----------|---------------|-----|-----------|-------------|--------|
+| 3 | true | true | -10 | — | — | Invalid AoA |
+| 4 | true | true | 95 | — | — | Invalid AoA |
+| 5 | true | true | 15 | 95 | — | Invalid threshold |
+| 6 | true | true | 15 | -5 | — | Invalid threshold |
+
+**Finding:** AoA and threshold values must be between 0 and 90 (inclusive). Values outside this range are rejected before MCAS logic is evaluated. Note that the README mentions rejecting values outside -90 to 90, but the code actually rejects any value below 0 — negative AoA values are not accepted.
+
+### MCAS Activation (All Conditions Met)
+
+| # | Flaps Up | Manual Flight | AoA | Threshold | Pilot Input | Result |
+|---|----------|---------------|-----|-----------|-------------|--------|
+| 7 | true | true | 20 | 15 | false | **MCAS activated** |
+| 10 | true | true | 15.1 | 15 | false | **MCAS activated** |
+| 13 | true | true | 90 | 89 | false | **MCAS activated** |
+
+**Finding:** MCAS activates when flaps are up, autopilot is off, AoA strictly exceeds the threshold, and no pilot input is detected. Even a fractional degree above threshold (15.1 > 15) triggers activation.
+
+### Pilot Override
+
+| # | Flaps Up | Manual Flight | AoA | Threshold | Pilot Input | Result |
+|---|----------|---------------|-----|-----------|-------------|--------|
+| 8 | true | true | 20 | 15 | true | Not activated |
+| 15 | true | true | 85 | 10 | true | Not activated |
+| 16 | true | true | 0 | 0 | true | Not activated |
+
+**Finding:** Pilot input always overrides MCAS, regardless of how high the AoA is above the threshold. This is the key safety improvement over the original Boeing MCAS — the pilot retains ultimate authority.
+
+### Boundary / Edge Cases
+
+| # | Flaps Up | Manual Flight | AoA | Threshold | Pilot Input | Result |
+|---|----------|---------------|-----|-----------|-------------|--------|
+| 9 | true | true | 15 | 15 | false | Not activated |
+| 11 | true | true | 10 | 15 | false | Not activated |
+| 12 | true | true | 0 | 0 | false | Not activated |
+| 14 | true | true | 90 | 90 | false | Not activated |
+
+**Finding:** MCAS uses a strict greater-than comparison (`aoa > aoaThreshold`). When AoA equals the threshold exactly, MCAS does **not** activate. This is true at both ends of the valid range (0 == 0 and 90 == 90).
+
+---
+
+## Key Observations
+
+1. **Short-circuit evaluation:** The program exits as soon as a disqualifying condition is found (flaps down or autopilot engaged), without asking unnecessary questions.
+2. **Pilot authority:** Pilot input always prevents MCAS activation, even at extreme AoA values — this directly addresses the root cause of the 737 MAX crashes.
+3. **Strict threshold comparison:** AoA must be strictly greater than the threshold; equal values do not trigger MCAS.
+4. **Input validation note:** The code accepts AoA in the range [0, 90], but the original README mentions a plausibility range of [-90, 90]. Negative AoA values (which are physically valid — they represent the nose pointing below the oncoming airflow) are currently rejected by the code.
+5. **Decimal precision:** The program accepts and correctly handles decimal AoA values (e.g., 15.1), allowing fine-grained threshold comparisons.
+
+---
+
 ## 📌 Notes
 
 - For educational purposes only  
